@@ -3,31 +3,102 @@
 services:
 
   # ============================================================
+  # OBSERVABILITY
+  # Alloy receives OpenTelemetry data from MedSync containers and
+  # forwards configured signals to Grafana Cloud.
+  # OTLP receivers listen inside the Docker network on ports 4317
+  # (gRPC) and 4318 (HTTP). No host ports are published here.
+  # ============================================================
+
+  grafana-alloy:
+    image: grafana/alloy:v1.22.0
+    container_name: grafana-alloy
+    restart: unless-stopped
+    environment:
+      GRAFANA_CLOUD_OTLP_ENDPOINT: ${GRAFANA_CLOUD_OTLP_ENDPOINT}
+      GRAFANA_CLOUD_AUTHORIZATION: ${GRAFANA_CLOUD_AUTHORIZATION}
+    # Start Alloy with its HTTP UI/API on port 12345 and load
+    # the mounted River configuration file.
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    # Provides the Grafana Cloud OTLP endpoint and authorization
+    # header to Alloy. Do not commit secrets from this file.
+    volumes:
+      # Mount the Alloy configuration read-only.
+      - ./config.alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Persist Alloy's internal storage across container recreation.
+      - grafana-alloy-data:/var/lib/alloy/data
+    networks:
+      - medsync-network
+    healthcheck:
+      test: [ "CMD", "/bin/bash", "-ec", 'exec 3<>/dev/tcp/127.0.0.1/12345 && printf "GET /-/ready HTTP/1.0\r\n\r\n" >&3 && read -r protocol status reason <&3 && test "$$status" = 200' ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  # ============================================================
+  # KAFKA
+  # Event broker for appointment notifications.
+  # Runs in single-node KRaft mode for local development.
+  # ============================================================
+  kafka:
+    container_name: kafka
+    image: apache/kafka:4.1.2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9092}:9092"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:29092,EXTERNAL://localhost:${KAFKA_HOST_PORT:-9092}"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks:
+      - medsync-network
+    healthcheck:
+      test: [ "CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092", "--list" ]
+      interval: 15s
+      timeout: 20s
+      retries: 6
+      start_period: 90s
+
+  # ============================================================
+  # MAILPIT
+  # Local SMTP server for testing appointment emails.
+  # Captures messages for review in its web interface.
+  # ============================================================
+  mailpit:
+    container_name: mailpit
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit-data:/data
+    networks:
+      - medsync-network
+
+  # ============================================================
   # DATABASES
   # Each service has its own PostgreSQL container, host port,
   # persistent volume, and readiness check.
   # ============================================================
-
-  patient-service-postgres:
-    image: postgres:18
-    container_name: patient-service-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${PATIENT_SERVER_DB_NAME}
-      POSTGRES_USER: ${PATIENT_SERVER_DB_USERNAME}
-      POSTGRES_PASSWORD: ${PATIENT_SERVER_DB_PASSWORD}
-    ports:
-      - "5432:5432"
-    volumes:
-      - patient-service-postgres-volume:/var/lib/postgresql
-    networks:
-      - medsync-network
-    # PostgreSQL readiness check.
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${PATIENT_SERVER_DB_USERNAME} -d ${PATIENT_SERVER_DB_NAME}" ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
 
   auth-service-postgres:
     image: postgres:18
@@ -49,22 +120,22 @@ services:
       timeout: 5s
       retries: 10
 
-  appointment-service-postgres:
+  patient-service-postgres:
     image: postgres:18
-    container_name: appointment-service-postgres
+    container_name: patient-service-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${APPOINTMENT_SERVER_DB_NAME}
-      POSTGRES_USER: ${APPOINTMENT_SERVER_DB_USERNAME}
-      POSTGRES_PASSWORD: ${APPOINTMENT_SERVER_DB_PASSWORD}
+      POSTGRES_DB: ${PATIENT_SERVER_DB_NAME}
+      POSTGRES_USER: ${PATIENT_SERVER_DB_USERNAME}
+      POSTGRES_PASSWORD: ${PATIENT_SERVER_DB_PASSWORD}
     ports:
-      - "5434:5432"
+      - "5432:5432"
     volumes:
-      - appointment-service-postgres-volume:/var/lib/postgresql
+      - patient-service-postgres-volume:/var/lib/postgresql
     networks:
       - medsync-network
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${APPOINTMENT_SERVER_DB_USERNAME} -d ${APPOINTMENT_SERVER_DB_NAME}" ]
+      test: [ "CMD-SHELL", "pg_isready -U ${PATIENT_SERVER_DB_USERNAME} -d ${PATIENT_SERVER_DB_NAME}" ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -89,36 +160,25 @@ services:
       timeout: 5s
       retries: 10
 
-  # ============================================================
-  # OBSERVABILITY
-  # Alloy receives OpenTelemetry data from MedSync containers and
-  # forwards configured signals to Grafana Cloud.
-  # OTLP receivers listen inside the Docker network on ports 4317
-  # (gRPC) and 4318 (HTTP). No host ports are published here.
-  # ============================================================
-  grafana-alloy:
-    image: grafana/alloy:latest
-    container_name: grafana-alloy
+  appointment-service-postgres:
+    image: postgres:18
+    container_name: appointment-service-postgres
     restart: unless-stopped
     environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
-      GRAFANA_CLOUD_AUTHORIZATION: ${GRAFANA_CLOUD_AUTHORIZATION}
-    # Start Alloy with its HTTP UI/API on port 12345 and load
-    # the mounted River configuration file.
-    command:
-      - run
-      - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
-      - /etc/alloy/config.alloy
-    # Provides the Grafana Cloud OTLP endpoint and authorization
-    # header to Alloy. Do not commit secrets from this file.
+      POSTGRES_DB: ${APPOINTMENT_SERVER_DB_NAME}
+      POSTGRES_USER: ${APPOINTMENT_SERVER_DB_USERNAME}
+      POSTGRES_PASSWORD: ${APPOINTMENT_SERVER_DB_PASSWORD}
+    ports:
+      - "5434:5432"
     volumes:
-      # Mount the Alloy configuration read-only.
-      - ./config.alloy/config.alloy:/etc/alloy/config.alloy:ro
-      # Persist Alloy's internal storage across container recreation.
-      - grafana-alloy-data:/var/lib/alloy/data
+      - appointment-service-postgres-volume:/var/lib/postgresql
     networks:
       - medsync-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${APPOINTMENT_SERVER_DB_USERNAME} -d ${APPOINTMENT_SERVER_DB_NAME}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   # ============================================================
   # CONFIG SERVICE
@@ -133,25 +193,29 @@ services:
       dockerfile: deployment/docker/Dockerfile.base
       args:
         SERVICE_NAME: config-service
-        SERVICE: infrastructure/config-service
         SERVICE_PORT: ${CONFIG_SERVER_PORT}
+        SERVICE: infrastructure/config-service
         OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
     container_name: config-service
     restart: unless-stopped
     environment:
-      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
+
       # JVM heap settings for this service.
       JAVA_OPTS: "-Xms256m -Xmx512m"
+      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
 
       # OpenTelemetry: export distributed traces to Alloy.
       # Metrics and logs remain disabled by the Dockerfile defaults.
       OTEL_SERVICE_NAME: config-service
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana-alloy:4318
-
-      SERVER_USER: ${SERVER_USER}
-      SERVER_PASSWORD: ${SERVER_PASSWORD}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+    depends_on:
+      grafana-alloy:
+        condition: service_healthy
     networks:
       - medsync-network
     healthcheck:
@@ -174,14 +238,18 @@ services:
       dockerfile: deployment/docker/Dockerfile.base
       args:
         SERVICE_NAME: discovery-service
-        SERVICE: infrastructure/discovery-service
         SERVICE_PORT: ${DISCOVERY_SERVER_PORT}
+        SERVICE: infrastructure/discovery-service
         OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
     container_name: discovery-service
     restart: unless-stopped
     environment:
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
+
       CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
       CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+
       DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
       DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
       # JVM heap settings for this service.
@@ -190,13 +258,14 @@ services:
       # OpenTelemetry: export distributed traces to Alloy.
       # Metrics and logs remain disabled by the Dockerfile defaults.
       OTEL_SERVICE_NAME: discovery-service
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana-alloy:4318
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
 
-      SERVER_USER: ${SERVER_USER}
-      SERVER_PASSWORD: ${SERVER_PASSWORD}
     depends_on:
+      grafana-alloy:
+        condition: service_healthy
       config-service:
         condition: service_healthy
     networks:
@@ -221,41 +290,46 @@ services:
       dockerfile: deployment/docker/Dockerfile.base
       args:
         SERVICE_NAME: api-gateway
-        SERVICE: gateway/api-gateway
         SERVICE_PORT: ${GATEWAY_SERVER_PORT}
+        SERVICE: gateway/api-gateway
         OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
     container_name: api-gateway
     restart: unless-stopped
     environment:
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
+
       CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
       CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+
       DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
       DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
+
       GATEWAY_SERVER_PROFILES: ${GATEWAY_SERVER_PROFILES}
       GATEWAY_SERVER_PORT: ${GATEWAY_SERVER_PORT}
+
       # JVM heap settings for this service.
       JAVA_OPTS: "-Xms256m -Xmx512m"
 
       # OpenTelemetry distributed tracing.
       # The shared Dockerfile defaults metrics and logs to "none".
       OTEL_SERVICE_NAME: api-gateway
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana-alloy:4318
-    # Publish the API Gateway to the host for local client access.
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
 
-      SERVER_USER: ${SERVER_USER}
-      SERVER_PASSWORD: ${SERVER_PASSWORD}
     ports:
       - "8222:8222"
     depends_on:
+      grafana-alloy:
+        condition: service_healthy
       config-service:
         condition: service_healthy
       discovery-service:
         condition: service_healthy
     networks:
       - medsync-network
-    # Container readiness check against Spring Boot Actuator.
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8222/actuator/health" ]
       interval: 30s
@@ -267,7 +341,6 @@ services:
   # AUTH SERVICE
   # Authentication and token-related operations.
   # ============================================================
-
   auth-service:
     # Build the selected Maven module using the shared multi-service image.
     # Build args are consumed during image construction, not container runtime.
@@ -276,12 +349,21 @@ services:
       dockerfile: deployment/docker/Dockerfile.base
       args:
         SERVICE_NAME: auth-service
-        SERVICE: services/auth-service
         SERVICE_PORT: ${AUTH_SERVER_PORT}
+        SERVICE: services/auth-service
         OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
     container_name: auth-service
     restart: unless-stopped
     environment:
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
+
+      CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
+      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+
+      DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
+      DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
+
       AUTH_SERVER_DB_URL: ${AUTH_SERVER_DB_URL}
       AUTH_SERVER_DB_USERNAME: ${AUTH_SERVER_DB_USERNAME}
       AUTH_SERVER_DB_PASSWORD: ${AUTH_SERVER_DB_PASSWORD}
@@ -290,19 +372,15 @@ services:
       AUTH_SERVER_PROFILES: ${AUTH_SERVER_PROFILES}
 
       AUTH_SERVER_SECRET_KEY: ${AUTH_SERVER_SECRET_KEY}
+      AUTH_SERVER_PASSWORD_STRENGTH: ${AUTH_SERVER_PASSWORD_STRENGTH}
       AUTH_SERVER_ACCESS_TOKEN_EXPIRATION: ${AUTH_SERVER_ACCESS_TOKEN_EXPIRATION}
       AUTH_SERVER_REFRESH_TOKEN_EXPIRATION: ${AUTH_SERVER_REFRESH_TOKEN_EXPIRATION}
-      AUTH_SERVER_PASSWORD_STRENGTH: ${AUTH_SERVER_PASSWORD_STRENGTH}
+
       AUTH_SERVER_CLIENT_ORIGIN: ${AUTH_SERVER_CLIENT_ORIGIN}
 
       BOOTSTRAP_ADMIN_ENABLED: ${BOOTSTRAP_ADMIN_ENABLED}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL}
       BOOTSTRAP_ADMIN_PASSWORD : ${BOOTSTRAP_ADMIN_PASSWORD}
-
-      CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
-      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
-      DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
-      DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
 
       # JVM heap settings for this service.
       JAVA_OPTS: "-Xms256m -Xmx512m"
@@ -310,94 +388,28 @@ services:
       # OpenTelemetry distributed tracing.
       # The shared Dockerfile defaults metrics and logs to "none".
       OTEL_SERVICE_NAME: auth-service
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana-alloy:4318
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
 
-      SERVER_USER: ${SERVER_USER}
-      SERVER_PASSWORD: ${SERVER_PASSWORD}
     depends_on:
+      grafana-alloy:
+        condition: service_healthy
       auth-service-postgres:
         condition: service_healthy
       config-service:
         condition: service_healthy
       discovery-service:
         condition: service_healthy
-
     networks:
       - medsync-network
-
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8001/actuator/health" ]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 60s
-
-  # ============================================================
-  # PATIENT SERVICE
-  # Patient-related business operations.
-  # ============================================================
-
-  patient-service:
-    # Build the selected Maven module using the shared multi-service image.
-    # Build args are consumed during image construction, not container runtime.
-    build:
-      context: ..
-      dockerfile: deployment/docker/Dockerfile.base
-      args:
-        SERVICE_NAME: patient-service
-        SERVICE: services/patient-service
-        SERVICE_PORT: ${PATIENT_SERVER_PORT}
-        OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
-    container_name: patient-service
-    restart: unless-stopped
-    environment:
-      PATIENT_SERVER_DB_URL: ${PATIENT_SERVER_DB_URL}
-      PATIENT_SERVER_DB_USERNAME: ${PATIENT_SERVER_DB_USERNAME}
-      PATIENT_SERVER_DB_PASSWORD: ${PATIENT_SERVER_DB_PASSWORD}
-      PATIENT_SERVER_PORT: ${PATIENT_SERVER_PORT}
-      PATIENT_SERVER_PROFILES: ${PATIENT_SERVER_PROFILES}
-
-      AUTH_SERVER_SECRET_KEY: ${AUTH_SERVER_SECRET_KEY}
-      ENCRYPTION_KEY: ${PATIENT_ENCRYPTION_KEY}
-      MEDSYNC_HASH_KEY: ${PATIENT_HASH_KEY}
-
-      CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
-      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
-
-      DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
-      DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
-
-      # JVM heap settings for this service.
-      JAVA_OPTS: "-Xms256m -Xmx512m"
-
-      # OpenTelemetry distributed tracing.
-      # The shared Dockerfile defaults metrics and logs to "none".
-      OTEL_SERVICE_NAME: patient-service
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana-alloy:4318
-
-      SERVER_USER: ${SERVER_USER}
-      SERVER_PASSWORD: ${SERVER_PASSWORD}
-    depends_on:
-      patient-service-postgres:
-        condition: service_healthy
-      config-service:
-        condition: service_healthy
-      discovery-service:
-        condition: service_healthy
-      auth-service:
-        condition: service_healthy
-    networks:
-      - medsync-network
-    healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:8002/actuator/health" ]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 60s
+      start_period: 240s
 
   # ============================================================
   # DOCTOR SERVICE
@@ -412,39 +424,46 @@ services:
       dockerfile: deployment/docker/Dockerfile.base
       args:
         SERVICE_NAME: doctor-service
-        SERVICE: services/doctor-service
         SERVICE_PORT: ${DOCTOR_SERVER_PORT}
+        SERVICE: services/doctor-service
         OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
     container_name: doctor-service
     restart: unless-stopped
     environment:
-      DOCTOR_SERVER_DB_URL: ${DOCTOR_SERVER_DB_URL}
-      DOCTOR_SERVER_DB_USERNAME: ${DOCTOR_SERVER_DB_USERNAME}
-      DOCTOR_SERVER_DB_PASSWORD: ${DOCTOR_SERVER_DB_PASSWORD}
-      DOCTOR_SERVER_PORT: ${DOCTOR_SERVER_PORT}
-      DOCTOR_SERVER_PROFILES: ${DOCTOR_SERVER_PROFILES}
-
-      AUTH_SERVER_SECRET_KEY: ${AUTH_SERVER_SECRET_KEY}
-      ENCRYPTION_KEY: ${DOCTOR_ENCRYPTION_KEY}
-      MEDSYNC_HASH_KEY: ${DOCTOR_HASH_KEY}
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
 
       CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
       CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+
       DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
       DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
+
+      DOCTOR_SERVER_DB_URL: ${DOCTOR_SERVER_DB_URL}
+      DOCTOR_SERVER_DB_USERNAME: ${DOCTOR_SERVER_DB_USERNAME}
+      DOCTOR_SERVER_DB_PASSWORD: ${DOCTOR_SERVER_DB_PASSWORD}
+
+      DOCTOR_SERVER_PORT: ${DOCTOR_SERVER_PORT}
+      DOCTOR_SERVER_PROFILES: ${DOCTOR_SERVER_PROFILES}
+
+      MEDSYNC_HASH_KEY: ${DOCTOR_HASH_KEY}
+      ENCRYPTION_KEY: ${DOCTOR_ENCRYPTION_KEY}
+      AUTH_SERVER_SECRET_KEY: ${AUTH_SERVER_SECRET_KEY}
+
       # JVM heap settings for this service.
       JAVA_OPTS: "-Xms256m -Xmx512m"
 
       # OpenTelemetry distributed tracing.
       # The shared Dockerfile defaults metrics and logs to "none".
       OTEL_SERVICE_NAME: doctor-service
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana-alloy:4318
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
 
-      SERVER_USER: ${SERVER_USER}
-      SERVER_PASSWORD: ${SERVER_PASSWORD}
     depends_on:
+      grafana-alloy:
+        condition: service_healthy
       doctor-service-postgres:
         condition: service_healthy
       config-service:
@@ -463,6 +482,75 @@ services:
       start_period: 60s
 
   # ============================================================
+  # PATIENT SERVICE
+  # Patient-related business operations.
+  # ============================================================
+
+  patient-service:
+    # Build the selected Maven module using the shared multi-service image.
+    # Build args are consumed during image construction, not container runtime.
+    build:
+      context: ..
+      dockerfile: deployment/docker/Dockerfile.base
+      args:
+        SERVICE_NAME: patient-service
+        SERVICE_PORT: ${PATIENT_SERVER_PORT}
+        SERVICE: services/patient-service
+        OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
+    container_name: patient-service
+    restart: unless-stopped
+    environment:
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
+
+      CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
+      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+
+      DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
+      DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
+
+      PATIENT_SERVER_DB_URL: ${PATIENT_SERVER_DB_URL}
+      PATIENT_SERVER_DB_USERNAME: ${PATIENT_SERVER_DB_USERNAME}
+      PATIENT_SERVER_DB_PASSWORD: ${PATIENT_SERVER_DB_PASSWORD}
+      PATIENT_SERVER_PORT: ${PATIENT_SERVER_PORT}
+      PATIENT_SERVER_PROFILES: ${PATIENT_SERVER_PROFILES}
+
+      MEDSYNC_HASH_KEY: ${PATIENT_HASH_KEY}
+      ENCRYPTION_KEY: ${PATIENT_ENCRYPTION_KEY}
+      AUTH_SERVER_SECRET_KEY: ${AUTH_SERVER_SECRET_KEY}
+
+      # JVM heap settings for this service.
+      JAVA_OPTS: "-Xms256m -Xmx512m"
+
+      # OpenTelemetry distributed tracing.
+      # The shared Dockerfile defaults metrics and logs to "none".
+      OTEL_SERVICE_NAME: patient-service
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+
+    depends_on:
+      grafana-alloy:
+        condition: service_healthy
+      patient-service-postgres:
+        condition: service_healthy
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    networks:
+      - medsync-network
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8002/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ============================================================
   # APPOINTMENT SERVICE
   # Appointment-related business operations.
   # ============================================================
@@ -475,24 +563,28 @@ services:
       dockerfile: deployment/docker/Dockerfile.base
       args:
         SERVICE_NAME: appointment-service
-        SERVICE: services/appointment-service
         SERVICE_PORT: ${APPOINTMENT_SERVER_PORT}
+        SERVICE: services/appointment-service
         OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
     container_name: appointment-service
     restart: unless-stopped
     environment:
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
+
+      CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
+      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+
+      DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
+      DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
+
+      AUTH_SERVER_SECRET_KEY: ${AUTH_SERVER_SECRET_KEY}
+
       APPOINTMENT_SERVER_DB_URL: ${APPOINTMENT_SERVER_DB_URL}
       APPOINTMENT_SERVER_DB_USERNAME: ${APPOINTMENT_SERVER_DB_USERNAME}
       APPOINTMENT_SERVER_DB_PASSWORD: ${APPOINTMENT_SERVER_DB_PASSWORD}
       APPOINTMENT_SERVER_PORT: ${APPOINTMENT_SERVER_PORT}
       APPOINTMENT_SERVER_PROFILES: ${APPOINTMENT_SERVER_PROFILES}
-
-      AUTH_SERVER_SECRET_KEY: ${AUTH_SERVER_SECRET_KEY}
-
-      CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
-      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
-      DISCOVERY_SERVER_HOSTNAME: ${DISCOVERY_SERVER_HOSTNAME}
-      DISCOVERY_SERVER_PORT: ${DISCOVERY_SERVER_PORT}
 
       # JVM heap settings for this service.
       JAVA_OPTS: "-Xms256m -Xmx512m"
@@ -500,14 +592,14 @@ services:
       # OpenTelemetry distributed tracing.
       # The shared Dockerfile defaults metrics and logs to "none".
       OTEL_SERVICE_NAME: appointment-service
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana-alloy:4318
-
-      SERVER_USER: ${SERVER_USER}
-      SERVER_PASSWORD: ${SERVER_PASSWORD}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
 
     depends_on:
+      grafana-alloy:
+        condition: service_healthy
       appointment-service-postgres:
         condition: service_healthy
       config-service:
@@ -529,17 +621,64 @@ services:
       retries: 5
       start_period: 60s
 
+  # ============================================================
+  # NOTIFICATION SERVICE
+  #
+  # ============================================================
+  notification-service:
+    # Build the selected Maven module using the shared multi-service image.
+    # Build args are consumed during image construction, not container runtime.
+    build:
+      context: ..
+      dockerfile: deployment/docker/Dockerfile.base
+      args:
+        SERVICE_NAME: notification-service
+        SERVICE_PORT: ${NOTIFICATION_SERVER_PORT:}
+        SERVICE: services/notification-service
+        OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
+    container_name: notification-service
+    restart: unless-stopped
+    environment:
+      CONFIG_SERVER_HOSTNAME: ${CONFIG_SERVER_HOSTNAME}
+      CONFIG_SERVER_PORT: ${CONFIG_SERVER_PORT}
+      SERVER_USER: ${SERVER_USER}
+      SERVER_PASSWORD: ${SERVER_PASSWORD}
+      NOTIFICATION_SERVER_PROFILES: ${NOTIFICATION_SERVER_PROFILES}
+      # JVM heap settings for this service.
+      JAVA_OPTS: "-Xms256m -Xmx512m"
+
+      # OpenTelemetry distributed tracing.
+      # The shared Dockerfile defaults metrics and logs to "none".
+      OTEL_SERVICE_NAME: notification-service
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER}
+      OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+    depends_on:
+      grafana-alloy:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      config-service:
+        condition: service_healthy
+    networks:
+      - medsync-network
+
 # ============================================================
 # NAMED VOLUMES
 # Persist database data and Alloy internal storage.
 # ============================================================
 
 volumes:
-  patient-service-postgres-volume:
-  auth-service-postgres-volume:
-  appointment-service-postgres-volume:
-  doctor-service-postgres-volume:
   grafana-alloy-data:
+  kafka-data:
+  mailpit-data:
+  auth-service-postgres-volume:
+  patient-service-postgres-volume:
+  doctor-service-postgres-volume:
+  appointment-service-postgres-volume:
 
 # ============================================================
 # NETWORKS
