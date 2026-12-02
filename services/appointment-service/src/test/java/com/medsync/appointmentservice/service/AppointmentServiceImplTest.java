@@ -7,6 +7,7 @@ import com.medsync.appointmentservice.client.patient.enums.Gender;
 import com.medsync.appointmentservice.client.patient.enums.PatientStatus;
 import com.medsync.appointmentservice.client.patient.enums.BloodType;
 import com.medsync.appointmentservice.domain.entity.Appointment;
+import com.medsync.appointmentservice.domain.entity.AppointmentOutboxEvent;
 import com.medsync.appointmentservice.domain.enums.AppointmentStatus;
 import com.medsync.appointmentservice.domain.enums.AppointmentType;
 import com.medsync.appointmentservice.domain.validator.AppointmentScheduleValidator;
@@ -17,6 +18,7 @@ import com.medsync.appointmentservice.dto.response.AppointmentResponse;
 import com.medsync.appointmentservice.exception.custom.*;
 import com.medsync.appointmentservice.mapper.AppointmentMapper;
 import com.medsync.appointmentservice.repository.AppointmentRepository;
+import com.medsync.appointmentservice.repository.OutboxRepository;
 import com.medsync.commoncore.error.custom.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,10 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
@@ -40,7 +39,6 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -61,7 +59,7 @@ class AppointmentServiceImplTest {
     @Mock
     private DoctorClient doctorClient;
     @Mock
-    private KafkaTemplate<String, String> kafkaTemplate;
+    private OutboxRepository outboxRepository;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
 
@@ -74,7 +72,8 @@ class AppointmentServiceImplTest {
     @BeforeEach
     void setUp() {
         appointmentService = new AppointmentServiceImpl(
-                appointmentScheduleValidator, appointmentRepository, appointmentMapper, patientClient,doctorClient,kafkaTemplate,jsonMapper);
+                jsonMapper, doctorClient, patientClient, outboxRepository,
+                appointmentMapper, appointmentRepository, appointmentScheduleValidator);
     }
 
     private Appointment existingAppointment() {
@@ -215,23 +214,12 @@ class AppointmentServiceImplTest {
             when(appointmentRepository.save(any(Appointment.class))).thenReturn(saved);
             when(appointmentMapper.toResponse(saved)).thenReturn(response);
 
-            when(kafkaTemplate.send(eq("notification-service-group"), eq(APPOINTMENT_ID.toString()), anyString()))
-                    .thenReturn(CompletableFuture.completedFuture(null));
+            AppointmentResponse result = appointmentService.createAppointment(createRequest());
 
-            TransactionSynchronizationManager.initSynchronization();
-            AppointmentResponse result;
-            try {
-                result = appointmentService.createAppointment(createRequest());
-                verifyNoInteractions(kafkaTemplate);
-                TransactionSynchronizationManager.getSynchronizations()
-                        .forEach(TransactionSynchronization::afterCommit);
-            } finally {
-                TransactionSynchronizationManager.clearSynchronization();
-            }
-
-            ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
-            verify(kafkaTemplate).send(eq("notification-service-group"), eq(APPOINTMENT_ID.toString()), payload.capture());
-            var event = jsonMapper.readTree(payload.getValue());
+            ArgumentCaptor<AppointmentOutboxEvent> outbox = ArgumentCaptor.forClass(AppointmentOutboxEvent.class);
+            verify(outboxRepository).save(outbox.capture());
+            assertThat(outbox.getValue().getAppointmentId()).isEqualTo(APPOINTMENT_ID);
+            var event = jsonMapper.readTree(outbox.getValue().getPayload());
             assertThat(event.path("eventType").asText()).isEqualTo("AppointmentScheduled");
             assertThat(event.path("patientId").asText()).isEqualTo(PATIENT_ID.toString());
             assertThat(event.path("appointmentDate").asText()).isEqualTo(saved.getAppointmentDate().toString());
