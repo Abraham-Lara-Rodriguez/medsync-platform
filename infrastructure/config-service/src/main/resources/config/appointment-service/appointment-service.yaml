@@ -14,35 +14,43 @@ server:
 
 spring:
   cloud:
+    loadbalancer:
+      retry:
+        enabled: false
+    circuitbreaker:
+      resilience4j:
+        # Feign's Authorization interceptor reads the current servlet request.
+        disable-thread-pool: true
+        disable-time-limiter: true
     openfeign:
       circuitbreaker:
         enabled: true
         alphanumeric-ids:
           enabled: true
+      client:
+        config:
+          patient-service:
+            connectTimeout: 500
+            readTimeout: 1500
+          doctor-service:
+            connectTimeout: 500
+            readTimeout: 1500
 
 resilience4j:
   circuitbreaker:
     configs:
       default:
-        registerHealthIndicator: true
+        registerHealthIndicator: false
         slidingWindowType: COUNT_BASED
         slidingWindowSize: 10
         minimumNumberOfCalls: 5
         failureRateThreshold: 50
         waitDurationInOpenState: 10s
         permittedNumberOfCallsInHalfOpenState: 3
-        recordExceptions:
-          - feign.FeignException
-          - java.io.IOException
-          - java.util.concurrent.TimeoutException
-          - com.medsync.appointmentservice.exception.custom.PatientServiceUnavailableException
-#          - com.medsync.doctorservice.exception.custom.DoctorServiceUnavailableException
+        ignoreExceptions:
+          - 'feign.FeignException$NotFound'
     instances:
-      patient-service:
+      PatientClientgetPatientByIdUUID:
         baseConfig: default
-      "PatientClient#getPatientById(UUID)":
-        baseConfig: default
-      doctor-service:
-        baseConfig: default
-      "DoctorClient#getDoctorById(UUID)":
+      DoctorClientgetDoctorByIdUUID:
         baseConfig: default

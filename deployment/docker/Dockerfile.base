@@ -80,6 +80,7 @@ COPY services/auth-service/pom.xml services/auth-service/pom.xml
 COPY services/patient-service/pom.xml services/patient-service/pom.xml
 COPY services/appointment-service/pom.xml services/appointment-service/pom.xml
 COPY services/doctor-service/pom.xml services/doctor-service/pom.xml
+COPY services/notification-service/pom.xml services/notification-service/pom.xml
 
 # Infrastructure
 COPY infrastructure/config-service/pom.xml infrastructure/config-service/pom.xml
@@ -120,11 +121,11 @@ COPY shared/ shared/
 # ---------------------------------------------------------------------------
 # `-pl` selects the target module.
 # `-am` also builds its required reactor modules.
-# Tests are skipped here because they should run separately in CI.
+# Test compilation and execution are handled separately in CI.
 RUN --mount=type=cache,target=/root/.m2,sharing=private \
     mvn -B -q -f pom.xml \
     -pl "$SERVICE" -am \
-    clean package -DskipTests
+    clean package -Dmaven.test.skip=true
 
 
 # =============================================================================

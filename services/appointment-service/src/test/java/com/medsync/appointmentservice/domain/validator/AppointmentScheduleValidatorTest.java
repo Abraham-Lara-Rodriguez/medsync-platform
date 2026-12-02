@@ -77,7 +77,7 @@ class AppointmentScheduleValidatorTest {
         @DisplayName("throws when appointment is exactly now")
         void throwsWhenNow() {
             LocalDate today = LocalDate.now();
-            LocalTime now = LocalTime.now().plusMinutes(5); // pequeño margen para CI
+            LocalTime now = LocalTime.now().plusMinutes(5); // Allow for execution time in CI
             assertThatThrownBy(() -> validator.validate(today, LocalTime.of(0, 0), LocalTime.of(0, 30)))
                     .isInstanceOf(InvalidAppointmentScheduleException.class)
                     .hasMessageContaining("future");

@@ -44,6 +44,9 @@
         <module>services/appointment-service</module>
         <module>services/doctor-service</module>
 
+        <!-- business kafka service -->
+        <module>services/notification-service</module>
+
     </modules>
 
     <!-- Project properties -->

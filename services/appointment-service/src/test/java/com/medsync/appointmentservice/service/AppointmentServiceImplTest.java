@@ -7,6 +7,7 @@ import com.medsync.appointmentservice.client.patient.enums.Gender;
 import com.medsync.appointmentservice.client.patient.enums.PatientStatus;
 import com.medsync.appointmentservice.client.patient.enums.BloodType;
 import com.medsync.appointmentservice.domain.entity.Appointment;
+import com.medsync.appointmentservice.domain.entity.AppointmentOutboxEvent;
 import com.medsync.appointmentservice.domain.enums.AppointmentStatus;
 import com.medsync.appointmentservice.domain.enums.AppointmentType;
 import com.medsync.appointmentservice.domain.validator.AppointmentScheduleValidator;
@@ -17,6 +18,7 @@ import com.medsync.appointmentservice.dto.response.AppointmentResponse;
 import com.medsync.appointmentservice.exception.custom.*;
 import com.medsync.appointmentservice.mapper.AppointmentMapper;
 import com.medsync.appointmentservice.repository.AppointmentRepository;
+import com.medsync.appointmentservice.repository.OutboxRepository;
 import com.medsync.commoncore.error.custom.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +31,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -54,6 +58,10 @@ class AppointmentServiceImplTest {
     private PatientClient patientClient;
     @Mock
     private DoctorClient doctorClient;
+    @Mock
+    private OutboxRepository outboxRepository;
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
 
     private AppointmentServiceImpl appointmentService;
 
@@ -64,7 +72,8 @@ class AppointmentServiceImplTest {
     @BeforeEach
     void setUp() {
         appointmentService = new AppointmentServiceImpl(
-                appointmentScheduleValidator, appointmentRepository, appointmentMapper, patientClient,doctorClient);
+                jsonMapper, doctorClient, patientClient, outboxRepository,
+                appointmentMapper, appointmentRepository, appointmentScheduleValidator);
     }
 
     private Appointment existingAppointment() {
@@ -200,11 +209,20 @@ class AppointmentServiceImplTest {
             stubNoOverlap();
 
             Appointment saved = existingAppointment();
+            ReflectionTestUtils.setField(saved, "id", APPOINTMENT_ID);
             AppointmentResponse response = appointmentResponse(saved);
             when(appointmentRepository.save(any(Appointment.class))).thenReturn(saved);
             when(appointmentMapper.toResponse(saved)).thenReturn(response);
 
             AppointmentResponse result = appointmentService.createAppointment(createRequest());
+
+            ArgumentCaptor<AppointmentOutboxEvent> outbox = ArgumentCaptor.forClass(AppointmentOutboxEvent.class);
+            verify(outboxRepository).save(outbox.capture());
+            assertThat(outbox.getValue().getAppointmentId()).isEqualTo(APPOINTMENT_ID);
+            var event = jsonMapper.readTree(outbox.getValue().getPayload());
+            assertThat(event.path("eventType").asText()).isEqualTo("AppointmentScheduled");
+            assertThat(event.path("patientId").asText()).isEqualTo(PATIENT_ID.toString());
+            assertThat(event.path("appointmentDate").asText()).isEqualTo(saved.getAppointmentDate().toString());
 
             assertThat(result).isEqualTo(response);
 
