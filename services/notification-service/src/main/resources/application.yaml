@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: notification-service
+  main:
+    web-application-type: none
+  profiles:
+    active: ${NOTIFICATION_SERVER_PROFILES}
+  cloud:
+    config:
+      username: ${SERVER_USER}
+      password: ${SERVER_PASSWORD}
+  config:
+    import: configserver:http://${CONFIG_SERVER_HOSTNAME}:${CONFIG_SERVER_PORT}

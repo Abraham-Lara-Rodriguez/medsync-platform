@@ -1,0 +1,9 @@
+spring:
+  cloud:
+    config:
+      enabled: false
+  kafka:
+    listener:
+      auto-startup: false
+  mail:
+    host: localhost

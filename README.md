@@ -23,6 +23,7 @@ Open the [interactive deployment diagram](documents/architecture/deployment.html
 | [Patient Service](services/patient-service/README.md) | Registers, updates, and deactivates patient records. |
 | [Doctor Service](services/doctor-service/README.md) | Maintains doctor profiles, specialties, and active status. |
 | [Appointment Service](services/appointment-service/README.md) | Schedules and updates appointments, validates patient and doctor records, and applies status transitions. |
+| [Notification Service](services/notification-service/README.md) | Consumes appointment events from Kafka and sends confirmation email over SMTP. |
 | [Shared libraries](shared/) | Provide JWT validation and common API error handling. |
 
 The gateway routes the five API families under `/api/v1` to the four business services. Each business service owns its PostgreSQL database and Flyway migrations. Docker Compose runs PostgreSQL 18 and Grafana Alloy. Instrumented services send OTLP to Alloy, which forwards traces to the configured destination.
