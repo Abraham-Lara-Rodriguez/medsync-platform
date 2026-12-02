@@ -8,6 +8,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -37,6 +39,29 @@ class GlobalExceptionHandlerTest {
         when(request.getRequestURI()).thenReturn("/api/v1/appointments");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "UNAVAILABLE, 503, dependency-unavailable",
+            "TIMEOUT, 504, dependency-timeout",
+            "UNEXPECTED_RESPONSE, 502, dependency-error",
+            "ACCESS_DENIED, 502, dependency-error"
+    })
+    void returnsTheSamePublicProblemForPatientAndDoctor(
+            DependencyCallException.Reason reason, int status, String type) {
+        var cause = new IllegalStateException("upstream internal details");
+        var patient = handler.handleDependencyCall(
+                new DependencyCallException(DependencyCallException.Dependency.PATIENT, reason, cause), request);
+        var doctor = handler.handleDependencyCall(
+                new DependencyCallException(DependencyCallException.Dependency.DOCTOR, reason, cause), request);
+
+        assertThat(patient.getStatusCode().value()).isEqualTo(status);
+        assertThat(doctor.getStatusCode()).isEqualTo(patient.getStatusCode());
+        assertThat(patient.getBody().type()).isEqualTo("https://appointment-service/errors/" + type);
+        assertThat(doctor.getBody().type()).isEqualTo(patient.getBody().type());
+        assertThat(doctor.getBody().detail()).isEqualTo(patient.getBody().detail());
+        assertThat(patient.getBody().detail()).doesNotContain(cause.getMessage());
+    }
+
     @Test
     @DisplayName("handlePatientNotFound returns 404 with RESOURCE_NOT_FOUND code")
     void handlePatientNotFound() {
@@ -47,7 +72,7 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
-        assertThat(response.getBody().detail()).isEqualTo(ex.getMessage());
+        assertThat(response.getBody().detail()).isEqualTo("The selected patient was not found.");
         assertThat(response.getBody().type()).endsWith("/patient-not-found");
     }
 
@@ -61,7 +86,7 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo(ErrorCode.CONFLICT);
-        assertThat(response.getBody().detail()).isEqualTo(ex.getMessage());
+        assertThat(response.getBody().detail()).isEqualTo("The selected patient is inactive.");
         assertThat(response.getBody().type()).endsWith("/patient-inactive");
     }
 

@@ -4,10 +4,10 @@ import com.medsync.appointmentservice.exception.custom.*;
 import com.medsync.commoncore.error.dto.ProblemDetails;
 import com.medsync.commoncore.error.enums.ErrorCode;
 import com.medsync.commoncore.error.handler.AbstractGlobalExceptionHandler;
-import feign.FeignException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
@@ -30,23 +30,39 @@ public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler {
 
     @Override
     protected Logger log() {
-        return log; // campo generado por @Slf4j
+        return log;
     }
 
     // =====================================================================
-    // Específico de appointment-service.
+    // Appointment service exception handlers
     // =====================================================================
 
     @ExceptionHandler(PatientNotFoundException.class)
     public ResponseEntity<ProblemDetails> handlePatientNotFound(PatientNotFoundException ex, HttpServletRequest request) {
         log.warn("Patient not found at {}: {}", request.getRequestURI(), ex.getMessage());
-        return problem(HttpStatus.NOT_FOUND, BASE_TYPE + "/patient-not-found", ex.getMessage(), request, ErrorCode.RESOURCE_NOT_FOUND);
+        return problem(HttpStatus.NOT_FOUND, BASE_TYPE + "/patient-not-found",
+                "The selected patient was not found.", request, ErrorCode.RESOURCE_NOT_FOUND);
     }
 
     @ExceptionHandler(PatientInactiveException.class)
     public ResponseEntity<ProblemDetails> handlePatientInactive(PatientInactiveException ex, HttpServletRequest request) {
         log.warn("Patient inactive at {}: {}", request.getRequestURI(), ex.getMessage());
-        return problem(HttpStatus.CONFLICT, BASE_TYPE + "/patient-inactive", ex.getMessage(), request, ErrorCode.CONFLICT);
+        return problem(HttpStatus.CONFLICT, BASE_TYPE + "/patient-inactive",
+                "The selected patient is inactive.", request, ErrorCode.CONFLICT);
+    }
+
+    @ExceptionHandler(DoctorNotFoundException.class)
+    public ResponseEntity<ProblemDetails> handleDoctorNotFound(DoctorNotFoundException ex, HttpServletRequest request) {
+        log.warn("Doctor not found at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.NOT_FOUND, BASE_TYPE + "/doctor-not-found",
+                "The selected doctor was not found.", request, ErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    @ExceptionHandler(DoctorInactiveException.class)
+    public ResponseEntity<ProblemDetails> handleDoctorInactive(DoctorInactiveException ex, HttpServletRequest request) {
+        log.warn("Doctor inactive at {}: {}", request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.CONFLICT, BASE_TYPE + "/doctor-inactive",
+                "The selected doctor is inactive.", request, ErrorCode.CONFLICT);
     }
 
     @ExceptionHandler(AppointmentConflictException.class)
@@ -85,16 +101,21 @@ public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, BASE_TYPE + "/malformed-json", "Request body contains invalid JSON.", request, ErrorCode.VALIDATION_ERROR);
     }
 
-    @ExceptionHandler(FeignException.class)
-    public ResponseEntity<ProblemDetails> handleFeignException(FeignException ex, HttpServletRequest request) {
-        if (ex instanceof FeignException.NotFound) {
-            log.warn("Remote resource not found at {}: {}", request.getRequestURI(), ex.getMessage());
-            return problem(HttpStatus.NOT_FOUND, BASE_TYPE + "/remote-not-found",
-                    "The requested resource was not found in a remote service.", request, ErrorCode.RESOURCE_NOT_FOUND);
-        }
-        log.error("Remote service communication error at {}: {}", request.getRequestURI(), ex.getMessage());
-        return problem(HttpStatus.BAD_GATEWAY, BASE_TYPE + "/remote-service-unavailable",
-                "A downstream service is unavailable or returned an unexpected error.", request, ErrorCode.INTERNAL_ERROR);
+    @ExceptionHandler(DependencyCallException.class)
+    public ResponseEntity<ProblemDetails> handleDependencyCall(DependencyCallException ex, HttpServletRequest request) {
+        log.warn("Dependency call failed at {} dependency={} reason={} traceId={}",
+                request.getRequestURI(), ex.dependency(), ex.reason(), MDC.get("traceId"));
+        return switch (ex.reason()) {
+            case UNAVAILABLE -> problem(HttpStatus.SERVICE_UNAVAILABLE, BASE_TYPE + "/dependency-unavailable",
+                    "We could not verify the patient or doctor for this appointment. Please try again later.",
+                    request, ErrorCode.SERVICE_UNAVAILABLE);
+            case TIMEOUT -> problem(HttpStatus.GATEWAY_TIMEOUT, BASE_TYPE + "/dependency-timeout",
+                    "We could not complete the appointment checks in time. Please try again later.",
+                    request, ErrorCode.SERVICE_UNAVAILABLE);
+            case UNEXPECTED_RESPONSE, ACCESS_DENIED -> problem(HttpStatus.BAD_GATEWAY, BASE_TYPE + "/dependency-error",
+                    "We could not complete the appointment checks. If the problem persists, contact support.",
+                    request, ErrorCode.INTERNAL_ERROR);
+        };
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -123,11 +144,4 @@ public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, BASE_TYPE + "/concurrent-update", "Concurrent update detected. Please reload the resource and try again.", request, ErrorCode.CONFLICT);
     }
 
-    @ExceptionHandler(PatientServiceUnavailableException.class)
-    public ResponseEntity<ProblemDetails> handlePatientServiceUnavailable(PatientServiceUnavailableException ex, HttpServletRequest request) {
-        log.error("Patient service unavailable at {}: {}", request.getRequestURI(), ex.getMessage());
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, BASE_TYPE + "/patient-service-unavailable",
-                "The patient service is currently unavailable. Please try again later.", request, ErrorCode.SERVICE_UNAVAILABLE);
-
-    }
 }

@@ -9,3 +9,5 @@ spring:
       password: ${SERVER_PASSWORD}
   config:
     import: optional:configserver:http://${CONFIG_SERVER_HOSTNAME}:${CONFIG_SERVER_PORT}
+  kafka:
+    bootstrap-servers: "kafka:29092"

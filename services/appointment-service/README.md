@@ -2,6 +2,14 @@
 
 Appointment schedules visits, updates appointments, and applies status changes. It stores patient and doctor UUIDs in its own PostgreSQL database.
 
+## Email notifications
+
+The system currently sends a confirmation email when an appointment is created.
+
+- [ ] TODO Add an email when an appointment is rescheduled.
+- [ ] TODO Add an email when an appointment is cancelled.
+- [ ] TODO Define which other appointment edits and status changes should notify the patient.
+
 ## API
 
 Use the gateway at `http://localhost:8222` with `/api/v1/appointments`.

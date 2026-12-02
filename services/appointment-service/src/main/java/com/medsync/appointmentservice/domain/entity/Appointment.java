@@ -67,7 +67,7 @@ public class Appointment {
     @Version
     private Integer version;
 
-    // Factory method público
+    // Appointment factory method
     public static Appointment create(UUID patientId, UUID doctorId, AppointmentType type,
                                      String reason, String notes) {
         Appointment appointment = new Appointment();
@@ -110,7 +110,7 @@ public class Appointment {
         this.type = type;
     }
 
-    // Methods for change status appointment
+    // Appointment status transitions
     public void confirm() {
         if (status != AppointmentStatus.SCHEDULED) {
             throw new InvalidAppointmentStatusTransitionException(

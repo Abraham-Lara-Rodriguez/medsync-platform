@@ -29,12 +29,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -54,6 +60,10 @@ class AppointmentServiceImplTest {
     private PatientClient patientClient;
     @Mock
     private DoctorClient doctorClient;
+    @Mock
+    private KafkaTemplate<String, String> kafkaTemplate;
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
 
     private AppointmentServiceImpl appointmentService;
 
@@ -64,7 +74,7 @@ class AppointmentServiceImplTest {
     @BeforeEach
     void setUp() {
         appointmentService = new AppointmentServiceImpl(
-                appointmentScheduleValidator, appointmentRepository, appointmentMapper, patientClient,doctorClient);
+                appointmentScheduleValidator, appointmentRepository, appointmentMapper, patientClient,doctorClient,kafkaTemplate,jsonMapper);
     }
 
     private Appointment existingAppointment() {
@@ -200,11 +210,31 @@ class AppointmentServiceImplTest {
             stubNoOverlap();
 
             Appointment saved = existingAppointment();
+            ReflectionTestUtils.setField(saved, "id", APPOINTMENT_ID);
             AppointmentResponse response = appointmentResponse(saved);
             when(appointmentRepository.save(any(Appointment.class))).thenReturn(saved);
             when(appointmentMapper.toResponse(saved)).thenReturn(response);
 
-            AppointmentResponse result = appointmentService.createAppointment(createRequest());
+            when(kafkaTemplate.send(eq("notification-service-group"), eq(APPOINTMENT_ID.toString()), anyString()))
+                    .thenReturn(CompletableFuture.completedFuture(null));
+
+            TransactionSynchronizationManager.initSynchronization();
+            AppointmentResponse result;
+            try {
+                result = appointmentService.createAppointment(createRequest());
+                verifyNoInteractions(kafkaTemplate);
+                TransactionSynchronizationManager.getSynchronizations()
+                        .forEach(TransactionSynchronization::afterCommit);
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+
+            ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+            verify(kafkaTemplate).send(eq("notification-service-group"), eq(APPOINTMENT_ID.toString()), payload.capture());
+            var event = jsonMapper.readTree(payload.getValue());
+            assertThat(event.path("eventType").asText()).isEqualTo("AppointmentScheduled");
+            assertThat(event.path("patientId").asText()).isEqualTo(PATIENT_ID.toString());
+            assertThat(event.path("appointmentDate").asText()).isEqualTo(saved.getAppointmentDate().toString());
 
             assertThat(result).isEqualTo(response);
 
