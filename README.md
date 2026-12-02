@@ -10,7 +10,7 @@ MedSync is a healthcare scheduling backend built with Java 17, Spring Boot, Spri
 
 ## Architecture
 
-[![MedSync deployment diagram showing the gateway, business services, and PostgreSQL databases](documents/architecture/deployment.svg)](documents/architecture/deployment.svg)
+[![MedSync deployment diagram showing API services, PostgreSQL, appointment email delivery, and trace export](documents/architecture/deployment.svg)](documents/architecture/deployment.svg)
 
 Open the [interactive deployment diagram](documents/architecture/deployment.html) or the [appointment creation sequence](documents/architecture/create-appointment.html) in a browser. On GitHub, download the HTML file and open it locally to use the interactive viewer. The editable Archify definitions are [deployment.json](documents/architecture/deployment.json) and [create-appointment.json](documents/architecture/create-appointment.json).
 
@@ -26,7 +26,11 @@ Open the [interactive deployment diagram](documents/architecture/deployment.html
 | [Notification Service](services/notification-service/README.md) | Consumes appointment events from Kafka and sends confirmation email over SMTP. |
 | [Shared libraries](shared/) | Provide JWT validation and common API error handling. |
 
-The gateway routes the five API families under `/api/v1` to the four business services. Each business service owns its PostgreSQL database and Flyway migrations. Docker Compose runs PostgreSQL 18 and Grafana Alloy. Instrumented services send OTLP to Alloy, which forwards traces to the configured destination.
+The gateway routes the five API families under `/api/v1` to the four HTTP business services. Each of those services owns its PostgreSQL database and Flyway migrations.
+
+Appointment Service saves a new appointment and its outbox event in the same transaction. A scheduled publisher sends the event to Kafka. Notification Service loads its settings from Config Server, consumes the event, and sends an English confirmation email to Mailpit in Docker Compose. Mailpit captures messages for inspection. Reprogramming and cancellation emails are pending.
+
+When tracing is enabled, Java services send OTLP HTTP traces to Alloy through `OTEL_EXPORTER_OTLP_ENDPOINT`. Alloy exports them using the separate `GRAFANA_CLOUD_OTLP_ENDPOINT` and `GRAFANA_CLOUD_AUTHORIZATION` settings. The outbox does not currently persist the original HTTP trace context.
 
 ## Run with Docker Compose
 

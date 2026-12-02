@@ -8,7 +8,8 @@
     "locale": "en",
     "repository": {
       "url": "https://github.com/Abraham-Lara-Rodriguez/medsync-platform.git",
-      "revision": "f9c03003fc8cf41645e561ead14e4c479b88e433"
+      "revision": "7511a61f9a960ee5f35cc88dd22c2d337257ff61",
+      "link_mode": "local-only"
     }
   },
   "components": [
@@ -28,8 +29,8 @@
       "sources": [
         {
           "path": "deployment/docker-compose.yml",
-          "line": 249,
-          "end_line": 250
+          "line": 322,
+          "end_line": 323
         }
       ]
     },
@@ -54,8 +55,8 @@
         },
         {
           "path": "deployment/docker-compose.yml",
-          "line": 230,
-          "end_line": 250
+          "line": 316,
+          "end_line": 323
         }
       ]
     },
@@ -126,18 +127,13 @@
       ],
       "sources": [
         {
-          "path": "deployment/docker-compose.yml",
-          "line": 96,
-          "end_line": 106
-        },
-        {
-          "path": "deployment/docker-compose.yml",
-          "line": 240,
-          "end_line": 244
-        },
-        {
           "path": "deployment/config.alloy/config.alloy",
           "line": 1,
+          "end_line": 28
+        },
+        {
+          "path": "deployment/docker-compose.yml",
+          "line": 13,
           "end_line": 28
         }
       ]
@@ -163,8 +159,8 @@
         },
         {
           "path": "deployment/docker-compose.yml",
-          "line": 285,
-          "end_line": 287
+          "line": 383,
+          "end_line": 395
         }
       ]
     },
@@ -184,8 +180,8 @@
       "sources": [
         {
           "path": "deployment/docker-compose.yml",
-          "line": 32,
-          "end_line": 40
+          "line": 103,
+          "end_line": 122
         }
       ]
     },
@@ -210,8 +206,8 @@
         },
         {
           "path": "deployment/docker-compose.yml",
-          "line": 356,
-          "end_line": 358
+          "line": 518,
+          "end_line": 531
         }
       ]
     },
@@ -231,8 +227,8 @@
       "sources": [
         {
           "path": "deployment/docker-compose.yml",
-          "line": 11,
-          "end_line": 19
+          "line": 123,
+          "end_line": 142
         }
       ]
     },
@@ -257,8 +253,8 @@
         },
         {
           "path": "deployment/docker-compose.yml",
-          "line": 421,
-          "end_line": 423
+          "line": 449,
+          "end_line": 462
         }
       ]
     },
@@ -278,8 +274,8 @@
       "sources": [
         {
           "path": "deployment/docker-compose.yml",
-          "line": 72,
-          "end_line": 80
+          "line": 143,
+          "end_line": 162
         }
       ]
     },
@@ -304,8 +300,8 @@
         },
         {
           "path": "deployment/docker-compose.yml",
-          "line": 484,
-          "end_line": 486
+          "line": 587,
+          "end_line": 598
         }
       ]
     },
@@ -325,8 +321,112 @@
       "sources": [
         {
           "path": "deployment/docker-compose.yml",
-          "line": 52,
-          "end_line": 60
+          "line": 163,
+          "end_line": 182
+        }
+      ]
+    },
+    {
+      "id": "grafana-cloud",
+      "type": "external",
+      "label": "Grafana Cloud",
+      "sublabel": "Trace backend",
+      "pos": [
+        24,
+        535
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "deployment/config.alloy/config.alloy",
+          "line": 22,
+          "end_line": 29
+        }
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "backend",
+      "label": "Kafka",
+      "sublabel": "Single-node KRaft",
+      "pos": [
+        611,
+        620
+      ],
+      "size": [
+        158,
+        64
+      ],
+      "sources": [
+        {
+          "path": "deployment/docker-compose.yml",
+          "line": 48,
+          "end_line": 76
+        },
+        {
+          "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/outbox/AppointmentOutboxPublisher.java",
+          "line": 26,
+          "end_line": 51
+        }
+      ]
+    },
+    {
+      "id": "notifications",
+      "type": "backend",
+      "label": "Notification Service",
+      "sublabel": "Kafka consumer",
+      "pos": [
+        865,
+        620
+      ],
+      "size": [
+        175,
+        64
+      ],
+      "sources": [
+        {
+          "path": "deployment/docker-compose.yml",
+          "line": 628,
+          "end_line": 666
+        },
+        {
+          "path": "services/notification-service/src/main/java/com/medsync/notificationservice/listener/NotificationListener.java",
+          "line": 17,
+          "end_line": 27
+        },
+        {
+          "path": "infrastructure/config-service/src/main/resources/config/notification-service/notification-service-prod.yaml",
+          "line": 1,
+          "end_line": 5
+        }
+      ]
+    },
+    {
+      "id": "mailpit",
+      "type": "backend",
+      "label": "Mailpit",
+      "sublabel": "Local SMTP and inbox",
+      "pos": [
+        1135,
+        620
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "deployment/docker-compose.yml",
+          "line": 83,
+          "end_line": 94
+        },
+        {
+          "path": "services/notification-service/src/main/java/com/medsync/notificationservice/send/NotificationSend.java",
+          "line": 70,
+          "end_line": 83
         }
       ]
     }
@@ -415,6 +515,34 @@
       "to": "appointments-db",
       "label": "JDBC",
       "variant": "default"
+    },
+    {
+      "id": "cloud-export",
+      "from": "alloy",
+      "to": "grafana-cloud",
+      "label": "OTLP HTTPS",
+      "variant": "dashed"
+    },
+    {
+      "id": "publish-event",
+      "from": "appointments",
+      "to": "kafka",
+      "label": "Publish outbox event",
+      "variant": "emphasis"
+    },
+    {
+      "id": "consume-event",
+      "from": "kafka",
+      "to": "notifications",
+      "label": "Consume event",
+      "variant": "emphasis"
+    },
+    {
+      "id": "smtp",
+      "from": "notifications",
+      "to": "mailpit",
+      "label": "SMTP :1025",
+      "variant": "default"
     }
   ],
   "cards": [
@@ -422,8 +550,8 @@
       "dot": "cyan",
       "title": "Configuration and discovery",
       "items": [
-        "Discovery and the business services also load settings from Config Server.",
-        "The business services register with Eureka and use the shared authenticated registry URL.",
+        "Discovery, the API services, and the notification worker load settings from Config Server.",
+        "The four HTTP business services register with Eureka using the authenticated registry URL.",
         "The gateway resolves the four service destinations and forwards requests. Endpoint authorization runs in the business services."
       ]
     },
@@ -431,7 +559,7 @@
       "dot": "emerald",
       "title": "Service dependencies",
       "items": [
-        "Each business service uses its own PostgreSQL container.",
+        "Each HTTP business service uses its own PostgreSQL container.",
         "Appointment checks Patient and Doctor through OpenFeign before saving a new booking. See the appointment sequence."
       ]
     },
@@ -439,8 +567,17 @@
       "dot": "violet",
       "title": "Telemetry",
       "items": [
-        "Compose configures all seven Java applications to send OTLP HTTP to Alloy.",
-        "Alloy forwards telemetry to the configured upstream endpoint."
+        "Compose can send traces from instrumented Java services to Alloy over OTLP HTTP.",
+        "Alloy uses a separate outbound endpoint and authorization for Grafana Cloud."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Appointment confirmations",
+      "items": [
+        "Appointment Service persists a scheduling event in its PostgreSQL outbox and publishes it to Kafka asynchronously.",
+        "Notification Service consumes the event and sends an English confirmation to Mailpit in Compose. The worker has no gateway route.",
+        "The Kafka listeners in this local stack use PLAINTEXT."
       ]
     }
   ]

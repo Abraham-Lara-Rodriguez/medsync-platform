@@ -2,13 +2,18 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "Create an Appointment",
+    "title": "Create an Appointment and Send Confirmation",
     "output": "documents/architecture/create-appointment.html",
-    "quality_profile": "showcase",
+    "quality_profile": "standard",
     "locale": "en",
+    "viewBox": [
+      1085,
+      900
+    ],
     "repository": {
       "url": "https://github.com/Abraham-Lara-Rodriguez/medsync-platform.git",
-      "revision": "f9c03003fc8cf41645e561ead14e4c479b88e433"
+      "revision": "7511a61f9a960ee5f35cc88dd22c2d337257ff61",
+      "link_mode": "local-only"
     }
   },
   "participants": [
@@ -56,13 +61,13 @@
         },
         {
           "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/service/AppointmentServiceImpl.java",
-          "line": 55,
-          "end_line": 91
+          "line": 64,
+          "end_line": 108
         },
         {
-          "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/client/component/FeignClientInterceptor.java",
-          "line": 12,
-          "end_line": 21
+          "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/outbox/AppointmentOutboxPublisher.java",
+          "line": 26,
+          "end_line": 51
         }
       ]
     },
@@ -79,8 +84,8 @@
         },
         {
           "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/service/AppointmentServiceImpl.java",
-          "line": 164,
-          "end_line": 180
+          "line": 198,
+          "end_line": 215
         }
       ]
     },
@@ -97,8 +102,8 @@
         },
         {
           "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/service/AppointmentServiceImpl.java",
-          "line": 182,
-          "end_line": 199
+          "line": 216,
+          "end_line": 230
         }
       ]
     },
@@ -106,22 +111,66 @@
       "id": "database",
       "type": "database",
       "label": "PostgreSQL",
-      "sublabel": "Appointment store",
+      "sublabel": "Booking + outbox",
       "sources": [
         {
           "path": "deployment/docker-compose.yml",
-          "line": 52,
-          "end_line": 60
+          "line": 163,
+          "end_line": 182
         },
         {
           "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/service/AppointmentServiceImpl.java",
-          "line": 86,
-          "end_line": 91
+          "line": 97,
+          "end_line": 106
         },
         {
           "path": "services/appointment-service/src/main/java/com/medsync/appointmentservice/service/AppointmentServiceImpl.java",
-          "line": 200,
-          "end_line": 218
+          "line": 232,
+          "end_line": 251
+        }
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "backend",
+      "label": "Kafka",
+      "sublabel": "Appointment event",
+      "sources": [
+        {
+          "path": "deployment/docker-compose.yml",
+          "line": 48,
+          "end_line": 76
+        }
+      ]
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "Email worker",
+      "sources": [
+        {
+          "path": "services/notification-service/src/main/java/com/medsync/notificationservice/listener/NotificationListener.java",
+          "line": 17,
+          "end_line": 27
+        },
+        {
+          "path": "services/notification-service/src/main/java/com/medsync/notificationservice/send/NotificationSend.java",
+          "line": 53,
+          "end_line": 83
+        }
+      ]
+    },
+    {
+      "id": "mailpit",
+      "type": "backend",
+      "label": "Mailpit",
+      "sublabel": "SMTP inbox",
+      "sources": [
+        {
+          "path": "deployment/docker-compose.yml",
+          "line": 83,
+          "end_line": 94
         }
       ]
     }
@@ -195,7 +244,7 @@
       "id": "step-9",
       "from": "appointment",
       "to": "database",
-      "label": "Save appointment",
+      "label": "Save appointment and outbox event",
       "variant": "emphasis",
       "y": 446
     },
@@ -203,7 +252,7 @@
       "id": "step-10",
       "from": "database",
       "to": "appointment",
-      "label": "Saved appointment",
+      "label": "Transaction commits",
       "variant": "return",
       "y": 481
     },
@@ -222,6 +271,62 @@
       "label": "201 Created",
       "variant": "return",
       "y": 551
+    },
+    {
+      "id": "step-13",
+      "from": "appointment",
+      "to": "database",
+      "label": "Scheduled poll locks pending event",
+      "variant": "default",
+      "y": 586
+    },
+    {
+      "id": "step-14",
+      "from": "database",
+      "to": "appointment",
+      "label": "Pending outbox event",
+      "variant": "return",
+      "y": 621
+    },
+    {
+      "id": "step-15",
+      "from": "appointment",
+      "to": "kafka",
+      "label": "Publish AppointmentScheduled",
+      "variant": "emphasis",
+      "y": 656
+    },
+    {
+      "id": "step-16",
+      "from": "kafka",
+      "to": "appointment",
+      "label": "Acknowledge publication",
+      "variant": "return",
+      "y": 691
+    },
+    {
+      "id": "step-17",
+      "from": "appointment",
+      "to": "database",
+      "label": "Mark event published",
+      "variant": "default",
+      "y": 726
+    },
+    {
+      "id": "step-18",
+      "from": "kafka",
+      "to": "notification",
+      "label": "Deliver appointment event",
+      "variant": "emphasis",
+      "y": 761
+    },
+    {
+      "id": "step-19",
+      "from": "notification",
+      "to": "mailpit",
+      "label": "Send confirmation email",
+      "variant": "emphasis",
+      "y": 796
     }
   ],
   "cards": [
@@ -240,6 +345,15 @@
         "Appointment requires an active patient and doctor. It validates the schedule before saving.",
         "The overlap query checks the doctor and date using the requested time interval.",
         "The successful response includes the appointment and a Location header."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Asynchronous delivery",
+      "items": [
+        "The appointment and outbox event are saved in one transaction. The HTTP response can return before Kafka publication or SMTP delivery.",
+        "The scheduled publisher retries pending events after a Kafka failure. Broker acknowledgement confirms publication.",
+        "Mailpit captures the SMTP message in Compose. Reprogramming and cancellation emails are pending."
       ]
     }
   ]

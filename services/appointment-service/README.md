@@ -5,6 +5,14 @@ Appointment schedules visits, updates appointments, and applies status changes. 
 ## Email notifications
 
 The system currently sends a confirmation email when an appointment is created.
+The appointment and its `AppointmentScheduled` event are written in the same
+PostgreSQL transaction. A scheduled publisher reads the outbox, publishes to
+the `notification-service-group` topic, and marks the event published after
+Kafka acknowledges it. Failed Kafka publications are scheduled for retry.
+
+The API can return `201 Created` while email delivery is still pending.
+[Notification Service](../notification-service/README.md) consumes the event
+and sends the email. See the [appointment sequence](../../documents/architecture/create-appointment.html).
 
 - [ ] TODO Add an email when an appointment is rescheduled.
 - [ ] TODO Add an email when an appointment is cancelled.
@@ -25,9 +33,10 @@ Send a bearer access token with the authority shown below.
 
 ## Behavior
 
-The [appointment creation sequence](../../documents/architecture/create-appointment.html) shows the gateway request, patient and doctor lookups, overlap check, and database write. Download the HTML to open the interactive diagram locally.
+The [appointment creation sequence](../../documents/architecture/create-appointment.html) follows the gateway request through the database write and the asynchronous confirmation in Mailpit. Download the HTML to open the interactive diagram locally.
 
 - On creation, the service calls Patient and Doctor through OpenFeign to verify that both records exist and are active. It forwards the caller’s bearer token, so the caller also needs `PATIENT_READ` and `DOCTOR_READ` for these lookups.
+- A dependency timeout returns `504`. An unavailable dependency returns `503`. Access denials and unexpected dependency responses return `502`.
 - Creation and schedule updates check for overlapping appointments for the same doctor and date. The overlap query includes cancelled appointments and excludes the appointment being updated. The check runs before the write in application code.
 - New appointments start in `SCHEDULED`. The status endpoint accepts requests for `CONFIRMED`, `COMPLETED`, `CANCELLED`, and `NO_SHOW`, subject to domain transition rules. All four actions currently use the endpoint authority `APPOINTMENT_CANCEL`.
 - Appointment lists default to 20 results per page sorted by ID.
@@ -41,6 +50,9 @@ See the [platform setup](../../README.md#run-with-docker-compose) and [Docker en
 ## Tests and coverage
 
 The November 25, 2026 run at `f9c0300` passed **140 tests** with zero failures, errors, or skips. JaCoCo measured **90.6% line coverage** and **77.4% branch coverage**. The service met its configured coverage checks.
+
+The December 2, 2026 targeted run passed all **23** cases in
+`AppointmentServiceImplTest`, including the scheduled-event outbox assertion.
 
 To generate the reports locally, run these two commands from the repository root with Docker available for Testcontainers. The first runs the tests and generates JaCoCo coverage. The second renders the Surefire HTML from those test results.
 
