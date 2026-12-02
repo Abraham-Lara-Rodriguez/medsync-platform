@@ -633,7 +633,7 @@ services:
       dockerfile: deployment/docker/Dockerfile.base
       args:
         SERVICE_NAME: notification-service
-        SERVICE_PORT: ${NOTIFICATION_SERVER_PORT:}
+        SERVICE_PORT: ${NOTIFICATION_SERVER_PORT}
         SERVICE: services/notification-service
         OTEL_AGENT_VERSION: ${OTEL_AGENT_VERSION}
     container_name: notification-service
