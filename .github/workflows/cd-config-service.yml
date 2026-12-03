@@ -11,6 +11,7 @@ jobs:
   publish:
     needs: test
     runs-on: ubuntu-latest
+    environment: dockerhub-publish
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -22,5 +23,12 @@ jobs:
             --build-arg SERVICE=infrastructure/config-service \
             --build-arg OTEL_AGENT_VERSION=2.31.0 \
             -t "medsync-config-service:${GITHUB_REF_NAME#config-v}" .
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" |
+            docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - name: Mostrar versión a publicar
         run: echo "Listo para publicar $GITHUB_REF_NAME"
