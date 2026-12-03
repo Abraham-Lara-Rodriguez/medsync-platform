@@ -1,0 +1,16 @@
+name: CD Config Service
+
+on:
+  push:
+    tags:
+      - 'config-v*'
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mostrar versión a publicar
+        run: echo "Listo para publicar $GITHUB_REF_NAME"

@@ -1,14 +1,11 @@
 name: MedSync CI
 
 on:
+  workflow_call:
   push:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
   pull_request:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
 
 jobs:
   build:
