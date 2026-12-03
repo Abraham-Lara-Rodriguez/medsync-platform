@@ -30,5 +30,15 @@ jobs:
         run: |
           printf '%s' "$DOCKERHUB_TOKEN" |
             docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+      - name: Push Config Service image to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          version="${GITHUB_REF_NAME#config-v}"
+          local_image="medsync-config-service:$version"
+          remote_image="$DOCKERHUB_USERNAME/medsync-config-service:$version"
+
+          docker tag "$local_image" "$remote_image"
+          docker push "$remote_image"
       - name: Mostrar versión a publicar
         run: echo "Listo para publicar $GITHUB_REF_NAME"
