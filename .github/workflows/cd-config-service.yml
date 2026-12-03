@@ -12,5 +12,15 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Build Config Service image
+        run: |
+          docker build -f deployment/docker/Dockerfile.base \
+            --build-arg SERVICE_NAME=config-service \
+            --build-arg SERVICE_PORT=8888 \
+            --build-arg SERVICE=infrastructure/config-service \
+            --build-arg OTEL_AGENT_VERSION=2.31.0 \
+            -t "medsync-config-service:${GITHUB_REF_NAME#config-v}" .
       - name: Mostrar versión a publicar
         run: echo "Listo para publicar $GITHUB_REF_NAME"
