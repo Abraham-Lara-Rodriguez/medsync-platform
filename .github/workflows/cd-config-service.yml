@@ -40,5 +40,16 @@ jobs:
 
           docker tag "$local_image" "$remote_image"
           docker push "$remote_image"
+      - name: Trigger Config Service deploy on Render
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          RENDER_CONFIG_DEPLOY_HOOK: ${{ secrets.RENDER_CONFIG_DEPLOY_HOOK }}
+        run: |
+          version="${GITHUB_REF_NAME#config-v}"
+          image="docker.io/$DOCKERHUB_USERNAME/medsync-config-service:$version"
+
+          curl --fail --silent --show-error --max-time 30 \
+            --get --data-urlencode "imgURL=$image" \
+            "$RENDER_CONFIG_DEPLOY_HOOK"
       - name: Mostrar versión a publicar
         run: echo "Listo para publicar $GITHUB_REF_NAME"
