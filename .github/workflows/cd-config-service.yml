@@ -3,7 +3,7 @@ name: CD Config Service
 on:
   push:
     tags:
-      - 'config-v*'
+      - 'config-service-v*'
 
 jobs:
   test:
@@ -22,7 +22,8 @@ jobs:
             --build-arg SERVICE_PORT=8888 \
             --build-arg SERVICE=infrastructure/config-service \
             --build-arg OTEL_AGENT_VERSION=2.31.0 \
-            -t "medsync-config-service:${GITHUB_REF_NAME#config-v}" .
+            -t "medsync-config-service:${GITHUB_REF_NAME#config-server-v}" .
+
       - name: Log in to Docker Hub
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
@@ -30,26 +31,27 @@ jobs:
         run: |
           printf '%s' "$DOCKERHUB_TOKEN" |
             docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
       - name: Push Config Service image to Docker Hub
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
         run: |
-          version="${GITHUB_REF_NAME#config-v}"
+          version="${GITHUB_REF_NAME#config-server-v}"
           local_image="medsync-config-service:$version"
           remote_image="$DOCKERHUB_USERNAME/medsync-config-service:$version"
 
           docker tag "$local_image" "$remote_image"
           docker push "$remote_image"
+
       - name: Trigger Config Service deploy on Render
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           RENDER_CONFIG_DEPLOY_HOOK: ${{ secrets.RENDER_CONFIG_DEPLOY_HOOK }}
         run: |
-          version="${GITHUB_REF_NAME#config-v}"
+          version="${GITHUB_REF_NAME#config-server-v}"
           image="docker.io/$DOCKERHUB_USERNAME/medsync-config-service:$version"
 
           curl --fail --silent --show-error --max-time 30 \
             --get --data-urlencode "imgURL=$image" \
             "$RENDER_CONFIG_DEPLOY_HOOK"
-      - name: Mostrar versión a publicar
-        run: echo "Listo para publicar $GITHUB_REF_NAME"
+          printf 'Render accepted the deployment request for %s.\n' "$image"
