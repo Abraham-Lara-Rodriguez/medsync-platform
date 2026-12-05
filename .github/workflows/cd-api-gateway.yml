@@ -6,10 +6,25 @@ on:
       - 'api-gateway-v*'
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   publish:
-    uses: ./.github/workflows/publish-service-image.yml
-    with:
-      service_name: api-gateway
-      service_path: gateway/api-gateway
-      service_port: 8222
-      image_name: medsync-api-gateway-service
+    name: Publish image to Docker Hub
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dockerhub-publish
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Build and publish API Gateway image
+        uses: ./.github/actions/publish-service-image
+        with:
+          service_name: api-gateway
+          service_path: gateway/api-gateway
+          service_port: '8222'
+          image_name: medsync-api-gateway-service
+          dockerhub_username: ${{ vars.DOCKERHUB_USERNAME }}
+          dockerhub_token: ${{ secrets.DOCKERHUB_TOKEN }}
