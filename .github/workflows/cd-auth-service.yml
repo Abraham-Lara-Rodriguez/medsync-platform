@@ -1,0 +1,14 @@
+name: CD Auth Service
+
+on:
+  push:
+    tags:
+      - 'auth-service-v*'
+
+jobs:
+  publish:
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: auth-service
+      service_path: services/auth-service
+      service_port: 8001

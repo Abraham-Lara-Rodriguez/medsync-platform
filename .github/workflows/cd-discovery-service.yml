@@ -1,0 +1,14 @@
+name: CD Discovery Service
+
+on:
+  push:
+    tags:
+      - 'discovery-service-v*'
+
+jobs:
+  publish:
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: discovery-service
+      service_path: infrastructure/discovery-service
+      service_port: 8761

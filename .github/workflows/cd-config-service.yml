@@ -6,52 +6,9 @@ on:
       - 'config-service-v*'
 
 jobs:
-  test:
-    uses: ./.github/workflows/ci.yml
   publish:
-    needs: test
-    runs-on: ubuntu-latest
-    environment: dockerhub-publish
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-      - name: Build Config Service image
-        run: |
-          docker build -f deployment/docker/Dockerfile.base \
-            --build-arg SERVICE_NAME=config-service \
-            --build-arg SERVICE_PORT=8888 \
-            --build-arg SERVICE=infrastructure/config-service \
-            --build-arg OTEL_AGENT_VERSION=2.31.0 \
-            -t "medsync-config-service:${GITHUB_REF_NAME#config-server-v}" .
-
-      - name: Log in to Docker Hub
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          printf '%s' "$DOCKERHUB_TOKEN" |
-            docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-
-      - name: Push Config Service image to Docker Hub
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-        run: |
-          version="${GITHUB_REF_NAME#config-server-v}"
-          local_image="medsync-config-service:$version"
-          remote_image="$DOCKERHUB_USERNAME/medsync-config-service:$version"
-
-          docker tag "$local_image" "$remote_image"
-          docker push "$remote_image"
-
-      - name: Trigger Config Service deploy on Render
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          RENDER_CONFIG_DEPLOY_HOOK: ${{ secrets.RENDER_CONFIG_DEPLOY_HOOK }}
-        run: |
-          version="${GITHUB_REF_NAME#config-server-v}"
-          image="docker.io/$DOCKERHUB_USERNAME/medsync-config-service:$version"
-
-          curl --fail --silent --show-error --max-time 30 \
-            --get --data-urlencode "imgURL=$image" \
-            "$RENDER_CONFIG_DEPLOY_HOOK"
-          printf 'Render accepted the deployment request for %s.\n' "$image"
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: config-service
+      service_path: infrastructure/config-service
+      service_port: 8888
