@@ -1,0 +1,14 @@
+name: CD Doctor Service
+
+on:
+  push:
+    tags:
+      - 'doctor-service-v*'
+
+jobs:
+  publish:
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: doctor-service
+      service_path: services/doctor-service
+      service_port: 8003

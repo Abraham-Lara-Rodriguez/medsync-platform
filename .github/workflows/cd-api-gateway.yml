@@ -1,0 +1,15 @@
+name: CD API Gateway
+
+on:
+  push:
+    tags:
+      - 'api-gateway-v*'
+
+jobs:
+  publish:
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: api-gateway
+      service_path: gateway/api-gateway
+      service_port: 8222
+      image_name: medsync-api-gateway-service

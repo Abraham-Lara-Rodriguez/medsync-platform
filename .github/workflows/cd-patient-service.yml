@@ -1,0 +1,14 @@
+name: CD Patient Service
+
+on:
+  push:
+    tags:
+      - 'patient-service-v*'
+
+jobs:
+  publish:
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: patient-service
+      service_path: services/patient-service
+      service_port: 8002

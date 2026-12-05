@@ -1,0 +1,14 @@
+name: CD Appointment Service
+
+on:
+  push:
+    tags:
+      - 'appointment-service-v*'
+
+jobs:
+  publish:
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: appointment-service
+      service_path: services/appointment-service
+      service_port: 8004

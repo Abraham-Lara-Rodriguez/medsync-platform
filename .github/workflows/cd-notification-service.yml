@@ -1,0 +1,14 @@
+name: CD Notification Service
+
+on:
+  push:
+    tags:
+      - 'notification-service-v*'
+
+jobs:
+  publish:
+    uses: ./.github/workflows/publish-service-image.yml
+    with:
+      service_name: notification-service
+      service_path: services/notification-service
+      service_port: 8005
