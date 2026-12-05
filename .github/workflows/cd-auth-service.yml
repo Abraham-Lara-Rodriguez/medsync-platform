@@ -6,9 +6,24 @@ on:
       - 'auth-service-v*'
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   publish:
-    uses: ./.github/workflows/publish-service-image.yml
-    with:
-      service_name: auth-service
-      service_path: services/auth-service
-      service_port: 8001
+    name: Publish image to Docker Hub
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dockerhub-publish
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Build and publish Auth Service image
+        uses: ./.github/actions/publish-service-image
+        with:
+          service_name: auth-service
+          service_path: services/auth-service
+          service_port: '8001'
+          dockerhub_username: ${{ vars.DOCKERHUB_USERNAME }}
+          dockerhub_token: ${{ secrets.DOCKERHUB_TOKEN }}

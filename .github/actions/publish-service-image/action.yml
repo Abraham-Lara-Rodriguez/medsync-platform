@@ -1,0 +1,71 @@
+name: Publish service image
+description: Build and publish a versioned MedSync service image.
+
+inputs:
+  service_name:
+    description: Service name and Git tag prefix.
+    required: true
+  service_path:
+    description: Maven module path.
+    required: true
+  service_port:
+    description: Container port.
+    required: true
+  image_name:
+    description: Docker Hub repository name override.
+    required: false
+  dockerhub_username:
+    description: Docker Hub account name.
+    required: true
+  dockerhub_token:
+    description: Docker Hub access token.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Build service image
+      id: image
+      shell: bash
+      env:
+        SERVICE_NAME: ${{ inputs.service_name }}
+        SERVICE_PATH: ${{ inputs.service_path }}
+        SERVICE_PORT: ${{ inputs.service_port }}
+        IMAGE_NAME: ${{ inputs.image_name || format('medsync-{0}', inputs.service_name) }}
+        DOCKERHUB_USERNAME: ${{ inputs.dockerhub_username }}
+      run: |
+        prefix="$SERVICE_NAME-v"
+        version="${GITHUB_REF_NAME#"$prefix"}"
+        if [[ "$GITHUB_REF_NAME" != "$prefix"* || ! "$version" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+          echo "::error::Expected a release tag with prefix $prefix and a valid Docker image tag."
+          exit 1
+        fi
+
+        image="$DOCKERHUB_USERNAME/$IMAGE_NAME:$version"
+        docker build -f deployment/docker/Dockerfile.base \
+          --build-arg SERVICE_NAME="$SERVICE_NAME" \
+          --build-arg SERVICE_PORT="$SERVICE_PORT" \
+          --build-arg SERVICE="$SERVICE_PATH" \
+          --build-arg OTEL_AGENT_VERSION=2.31.0 \
+          --tag "$image" .
+
+        printf 'reference=%s\n' "$image" >> "$GITHUB_OUTPUT"
+
+    - name: Log in to Docker Hub
+      shell: bash
+      env:
+        DOCKERHUB_USERNAME: ${{ inputs.dockerhub_username }}
+        DOCKERHUB_TOKEN: ${{ inputs.dockerhub_token }}
+      run: |
+        if [[ -z "$DOCKERHUB_TOKEN" ]]; then
+          echo "::error::DOCKERHUB_TOKEN is missing from the publication environment."
+          exit 1
+        fi
+        printf '%s' "$DOCKERHUB_TOKEN" |
+          docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+    - name: Push service image to Docker Hub
+      shell: bash
+      env:
+        IMAGE: ${{ steps.image.outputs.reference }}
+      run: docker push "$IMAGE"

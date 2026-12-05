@@ -6,9 +6,24 @@ on:
       - 'config-service-v*'
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   publish:
-    uses: ./.github/workflows/publish-service-image.yml
-    with:
-      service_name: config-service
-      service_path: infrastructure/config-service
-      service_port: 8888
+    name: Publish image to Docker Hub
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dockerhub-publish
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Build and publish Config Service image
+        uses: ./.github/actions/publish-service-image
+        with:
+          service_name: config-service
+          service_path: infrastructure/config-service
+          service_port: '8888'
+          dockerhub_username: ${{ vars.DOCKERHUB_USERNAME }}
+          dockerhub_token: ${{ secrets.DOCKERHUB_TOKEN }}

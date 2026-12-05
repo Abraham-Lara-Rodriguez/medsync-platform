@@ -6,9 +6,24 @@ on:
       - 'notification-service-v*'
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   publish:
-    uses: ./.github/workflows/publish-service-image.yml
-    with:
-      service_name: notification-service
-      service_path: services/notification-service
-      service_port: 8005
+    name: Publish image to Docker Hub
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dockerhub-publish
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Build and publish Notification Service image
+        uses: ./.github/actions/publish-service-image
+        with:
+          service_name: notification-service
+          service_path: services/notification-service
+          service_port: '8005'
+          dockerhub_username: ${{ vars.DOCKERHUB_USERNAME }}
+          dockerhub_token: ${{ secrets.DOCKERHUB_TOKEN }}
